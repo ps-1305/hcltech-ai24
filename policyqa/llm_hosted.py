@@ -31,7 +31,7 @@ class HostedLLM:
 
     async def _chat(self, payload: dict) -> dict:
         r = None
-        for delay in (2, 5, 10, None):                       # wait and retry on rate limits and brief outages
+        for delay in (3, 8, 15, 25, None):                   # wait and retry on rate limits (free tier: 8000 tokens/min)
             r = await self.client.post(f"{self.base_url}/chat/completions", json=payload)
             if r.status_code not in RETRY_CODES:
                 r.raise_for_status()
@@ -42,7 +42,7 @@ class HostedLLM:
                 wait = float(r.headers.get("retry-after") or delay)
             except ValueError:
                 wait = delay
-            await asyncio.sleep(min(wait, 20))
+            await asyncio.sleep(min(wait + 0.5, 30))
         r.raise_for_status()
         return r.json()
 
