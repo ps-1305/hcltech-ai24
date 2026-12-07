@@ -1,0 +1,78 @@
+"""Run the evaluation set (FR-09).
+
+    python -m policyqa.evaluation.run --retrieval-only   # search only, no LLM (fast; tune TOP_K, MIN_EVIDENCE_SCORE)
+    python -m policyqa.evaluation.run                    # full pipeline with the LLM
+    python -m policyqa.evaluation.run --limit 5 --mode bm25
+
+Writes one JSON line per question and a summary to data/eval/results/.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import time
+from datetime import date
+
+from policyqa.answer.versions import in_force, reference_date
+from policyqa.config import EVAL_DIR, MIN_EVIDENCE_SCORE, TOP_K
+from policyqa.evaluation.metrics import by_type, score_row, summarize
+from policyqa.security.auth import ROLE_ACCESS
+
+
+def load_questions(path=EVAL_DIR / "questions.jsonl") -> list[dict]:
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.lstrip().startswith("//"):
+            rows.append(json.loads(line))
+    return rows
+
+
+def retrieval_only(index, registry, q: dict) -> dict:
+    t0 = time.time()
+    ref = reference_date(q["question"]) or date.today()
+    hits = index.search(q["question"], top_k=TOP_K, visibility=ROLE_ACCESS[q["role"]],
+                        doc_ids=in_force(registry, ref))
+    weak = not hits or hits[0].score < MIN_EVIDENCE_SCORE
+    return {"retrieved": [h.chunk.chunk_id for h in hits], "citations": [],
+            "status": "declined" if weak else "answered", "answer": "",
+            "top_score": hits[0].score if hits else None, "seconds": round(time.time() - t0, 2)}
+
+
+async def run(args) -> dict:
+    from policyqa.answer.pipeline import Assistant, load_parts, make_llm
+    index, registry, audit = load_parts()
+    if args.mode:
+        index.mode = args.mode
+    visibility_of = {d["doc_id"]: d["visibility"] for d in registry}
+    questions = load_questions()[: args.limit or None]
+    assistant = None if args.retrieval_only else Assistant(index, make_llm(), registry, audit)
+
+    out_dir = EVAL_DIR / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    rows = []
+    with open(out_dir / f"{stamp}.jsonl", "w", encoding="utf-8") as f:
+        for q in questions:
+            if assistant is None:
+                r = retrieval_only(index, registry, q)
+            else:
+                r = await assistant.ask(q["question"], user="eval", role=q["role"])
+            s = score_row(q, r, ROLE_ACCESS[q["role"]], visibility_of)
+            rows.append(s)
+            f.write(json.dumps({**s, "question": q["question"], "answer": r.get("answer", ""),
+                                "top_score": r.get("top_score")}) + "\n")
+            print(f"{q['id']:8s} {s['status']:9s} ok={s['abstain_ok']!s:5s} hit={s['hit@k']!s:5s} {q['question'][:60]}")
+
+    summary = {"mode": index.mode, "retrieval_only": args.retrieval_only, "top_k": TOP_K,
+               "min_evidence_score": MIN_EVIDENCE_SCORE, **summarize(rows), "by_type": by_type(rows)}
+    (out_dir / f"{stamp}-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--retrieval-only", action="store_true")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--mode", choices=["bm25", "dense", "hybrid", "hybrid_rerank", "dense_rerank"])
+    print(json.dumps(asyncio.run(run(ap.parse_args())), indent=2))

@@ -1,0 +1,15 @@
+# PyTorch: install the CUDA build first if you have a GPU (see pytorch.org), then:
+torch
+transformers
+numpy
+scipy
+faiss-cpu
+pymupdf
+python-docx
+pydantic>=2
+httpx
+pyyaml
+python-dotenv
+pwdlib[argon2]
+streamlit
+pytest

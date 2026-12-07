@@ -1,0 +1,99 @@
+"""Answer one question (FR-03 to FR-07):
+
+    role filter + version filter -> hybrid search + re-rank -> weak evidence? decline
+    -> one LLM call returning JSON -> guardrail checks -> pass: answer
+                                                      -> fail: retry (max 2), then decline
+    -> audit log
+
+The same reply is used for a topic no policy covers and for a topic only in
+documents the user may not see, so a user can't tell a hidden policy exists.
+"""
+from __future__ import annotations
+
+import hashlib
+import time
+import uuid
+from datetime import date
+
+from policyqa.answer.guardrails import verify
+from policyqa.answer.prompts import PROMPT_VERSION, SYSTEM, user_message
+from policyqa.answer.schema import Draft
+from policyqa.answer.versions import in_force, reference_date
+from policyqa.config import INDEX_DIR, MAX_RETRIES, MIN_EVIDENCE_SCORE, TOP_K
+from policyqa.security.auth import ROLE_ACCESS
+
+NO_ANSWER = ("The policies available to you do not cover this. "
+             "Please contact the policy owner or the Compliance team.")
+
+
+def _cite(n: int, c, quote: str) -> dict:
+    return {"n": n, "evidence_id": c.chunk_id, "quote": quote, "doc": c.title, "version": c.version,
+            "status": c.status, "section": c.section, "page": c.page}
+
+
+class Assistant:
+    def __init__(self, index, llm, registry: list[dict], audit=None):
+        self.index, self.llm, self.registry, self.audit = index, llm, registry, audit
+
+    async def ask(self, question: str, user: str, role: str) -> dict:
+        t0 = time.time()
+        allowed = ROLE_ACCESS[role]                 # role comes from the login, never from the question
+        ref = reference_date(question) or date.today()
+        hits = self.index.search(question, top_k=TOP_K, visibility=allowed,
+                                 doc_ids=in_force(self.registry, ref))
+        result = {"request_id": uuid.uuid4().hex[:12], "question": question, "role": role,
+                  "reference_date": ref.isoformat(), "retrieved": [h.chunk.chunk_id for h in hits],
+                  "top_score": round(hits[0].score, 3) if hits else None, "status": "declined",
+                  "answer": NO_ANSWER, "citations": [], "version_note": "", "conflicts": [],
+                  "missing": "", "issues": [], "llm_calls": 0}
+        if not hits or hits[0].score < MIN_EVIDENCE_SCORE:          # early decline (FR-06)
+            result["missing"] = "No passage matched the question closely enough."
+            return self._finish(result, user, t0)
+
+        evidence = {h.chunk.chunk_id: h.chunk for h in hits}
+        feedback = None
+        for attempt in range(MAX_RETRIES + 1):
+            msg = user_message(question, [h.chunk for h in hits], feedback)
+            draft, _, _ = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
+                                               output_format=Draft, effort="low", tag=f"answer-{attempt}")
+            result["llm_calls"] += 1
+            if draft is None:
+                feedback = ["Your reply did not match the required JSON format."]
+                continue
+            if draft.insufficient_evidence:
+                result["missing"] = draft.missing
+                break
+            verdict = verify(draft, evidence, question, allowed)
+            if verdict.ok:
+                result.update(status="answered", answer=draft.answer, version_note=draft.version_note,
+                              conflicts=draft.conflicts, issues=[],
+                              citations=[_cite(i + 1, evidence[c.evidence_id], c.quote)
+                                         for i, c in enumerate(draft.citations)])
+                break
+            feedback = result["issues"] = verdict.issues
+        return self._finish(result, user, t0)
+
+    def _finish(self, result: dict, user: str, t0: float) -> dict:
+        result["seconds"] = round(time.time() - t0, 2)
+        if self.audit is not None:
+            self.audit.log_request(user, result, model=getattr(self.llm, "model", ""), prompt_version=PROMPT_VERSION)
+        return result
+
+
+def index_hash() -> str:
+    """Short hash of the indexed chunks, stored in the audit log so an answer can be reproduced."""
+    p = INDEX_DIR / "chunks.jsonl"
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:12] if p.exists() else ""
+
+
+def load_parts():
+    """Index, registry and audit store, loaded once (the app caches this)."""
+    from policyqa.audit.store import AuditStore
+    from policyqa.ingest.build import load_registry
+    from policyqa.retrieval.index import load_index
+    return load_index(), load_registry(), AuditStore(index_hash=index_hash())
+
+
+def make_llm():
+    from policyqa.llm import LocalLLM
+    return LocalLLM()

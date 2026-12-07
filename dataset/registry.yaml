@@ -1,0 +1,121 @@
+# Document registry: one entry per file in dataset/. The index build reads this.
+#
+#   family      all versions of one policy share a family (used by the version rule)
+#   status      approved | superseded | draft | unknown
+#   visibility  public | internal | hr | audit   (who may see it: see policyqa/security/auth.py)
+#   effective_date  ISO date, or "unknown"
+#   synthetic   true for documents we wrote ourselves (trap/test docs), never for the real base set
+#
+# TODO(B): confirm every "unknown" version/date from the PDF text, and confirm the
+# anti-fraud effective dates (now taken as the start of each fiscal year from the file name).
+
+documents:
+  - doc_id: whistle-blower
+    file: whistle-blower-policy.pdf
+    title: Whistle Blower Policy
+    family: WHISTLE_BLOWER
+    version: "2.5"
+    effective_date: "2023-04-18"
+    status: approved
+    visibility: internal
+    owner: Compliance
+
+  - doc_id: anti-bribery
+    file: anti-bribary-and-anti-curruption-policy.pdf
+    title: Anti-Bribery and Anti-Corruption Policy
+    family: ABAC
+    version: "2.2"
+    effective_date: unknown
+    status: approved
+    visibility: internal
+    owner: Compliance
+
+  - doc_id: posh
+    file: guidelines_against_sexual_harassment_il_ver22.pdf
+    title: Guidelines Against Sexual Harassment at the Workplace
+    family: POSH
+    version: "1.2"
+    effective_date: unknown        # TODO(B): January 2024, exact day not found
+    status: approved
+    visibility: internal
+    owner: HR
+
+  - doc_id: antifraud-fy2026
+    file: anti-fraud-policy_fy-2026.pdf
+    title: Anti-Fraud Policy
+    family: ANTI_FRAUD
+    version: FY2026
+    effective_date: "2025-04-01"
+    status: superseded
+    visibility: internal
+    owner: Risk
+
+  - doc_id: antifraud-fy2027
+    file: anti-fraud-policy_fy-2027.pdf
+    title: Anti-Fraud Policy
+    family: ANTI_FRAUD
+    version: FY2027
+    effective_date: "2026-04-01"
+    status: approved
+    visibility: internal
+    owner: Risk
+
+  - doc_id: product-approval-2026
+    file: product-approval-policy-current-version-2026.pdf
+    title: Product Approval Policy
+    family: PRODUCT_APPROVAL
+    version: "2026"
+    effective_date: "2026-04-15"
+    status: approved
+    visibility: audit
+    owner: Product
+
+  - doc_id: expense-of-management
+    file: framework-for-expense-of-management-current-version.pdf
+    title: Framework for Expense of Management
+    family: EOM
+    version: unknown
+    effective_date: "2024-04-01"
+    status: approved
+    visibility: audit
+    owner: Finance
+
+  - doc_id: policyholder-protection
+    file: policy-for-protection-of-policyholder.pdf
+    title: Policy for Protection of Policyholders' Interests
+    family: POLICYHOLDER
+    version: unknown
+    effective_date: unknown
+    status: approved
+    visibility: public
+    owner: Customer Service
+
+  - doc_id: health-care-plus
+    file: updated-health-care-plus_pw-011223.pdf
+    title: Health Care Plus - Policy Wording
+    family: HEALTH_CARE_PLUS
+    version: unknown
+    effective_date: unknown
+    status: approved
+    visibility: public
+    owner: Product
+
+  - doc_id: secure-mind
+    file: secure-mind-policy-wording.pdf
+    title: Secure Mind - Policy Wording
+    family: SECURE_MIND
+    version: unknown
+    effective_date: unknown
+    status: approved
+    visibility: public
+    owner: Product
+
+  - doc_id: group-secure-mind
+    file: group-secure-mind_policy-wording_lot-14.pdf
+    title: Group Secure Mind - Policy Wording
+    family: GROUP_SECURE_MIND
+    version: unknown
+    effective_date: unknown
+    status: approved
+    visibility: public
+    owner: Product
