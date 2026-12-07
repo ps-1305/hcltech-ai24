@@ -9,15 +9,31 @@ Data: 11 real public ICICI Lombard policy PDFs in `dataset/` (sources in `datase
 ## How it works
 
 ```
+upload (admin) or registry.yaml -> PDF/DOCX/TXT -> sections -> chunks -> FAISS + BM25 index
+
 question + logged-in role
-  -> filter: only documents the role may see, only the version in force
+  -> reference date (today, or a date / fiscal year in the question)
+  -> filter: only documents the role may see, only the version in force on that date
   -> hybrid search (FAISS + BM25, RRF) -> re-rank (bge-reranker-v2-m3)
-  -> weak evidence? decline
+  -> weak evidence? decline and say what is missing
   -> one LLM call (local Ollama qwen3:8b) returning JSON with evidence IDs and exact quotes
   -> code checks: IDs, exact quotes, numbers, version flag, access
-  -> pass: answer with citations | fail: retry (max 2), then decline
-  -> audit log (IDs only, no passage text)
+  -> pass: answer with citations + version flags | fail: retry (max 2), then decline
+  -> audit log (question, retrieved IDs, answer, citations, raw model output, feedback)
 ```
+
+Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (ingestion, chunking, retrieval, version handling,
+security assumptions). Evaluation: [docs/EVALUATION_REPORT.md](docs/EVALUATION_REPORT.md).
+Worked examples: [docs/WORKED_EXAMPLES.md](docs/WORKED_EXAMPLES.md).
+
+## What the app does
+
+| View | Who | What |
+|---|---|---|
+| Answer / Citations / Evaluation | everyone | ask a question; answer with numbered citations (document, version, section, page, exact quote), version flags, the date the answer is based on, and the checks it passed |
+| Compare | everyone (own documents only) | **Compare on a topic**: differences between two documents or versions, each cited on both sides; **Section diff**: word-level diff of two versions |
+| Upload | admin | upload a PDF/DOCX/TXT with title, version, effective date, status, visibility; indexed at once; approving a new version marks the old one superseded |
+| Audit log | auditor, admin | every request with retrieved and cited passages, answer and feedback |
 
 ## Setup
 
@@ -38,13 +54,14 @@ Evaluation: `python -m policyqa.evaluation.run --retrieval-only` (fast), then wi
 | Path | What | FR | Owner |
 |---|---|---|---|
 | `dataset/registry.yaml` | document metadata: version, status, visibility | FR-01 | B |
-| `policyqa/ingest/` | load PDF/DOCX/TXT, split sections, chunk, build index | FR-01, 02 | B |
-| `policyqa/retrieval/` | hybrid search, re-rank, role/version filter | FR-03 | B |
+| `policyqa/ingest/` | load PDF/DOCX/TXT, split sections, chunk, build index, upload | FR-01, 02 | B |
+| `policyqa/retrieval/` | hybrid search, re-rank, role/version filter | FR-02 | B |
 | `policyqa/answer/` | pipeline, prompt, JSON schema, guardrails, versions, compare | FR-03 to 06 | A |
 | `policyqa/security/` | users, password hashing, role access | FR-07 | Rudra |
 | `policyqa/audit/` | audit log and feedback | FR-08 | Rudra |
 | `policyqa/evaluation/` + `data/eval/` | question set, metrics, runner | FR-09 | Rudra |
-| `app.py` | Streamlit UI (login, ask, evaluation, citations, compare, audit log) | FR-10 | D |
+| `app.py` | Streamlit UI (login, ask, evaluation, citations, compare, upload, audit log) | | D |
+| `docs/` | architecture, evaluation report, worked examples | | |
 | `backend.py` | adapter: the only module `app.py` calls; turns pipeline results into what the UI shows | | D |
 
 ## Roles
@@ -54,7 +71,7 @@ Evaluation: `python -m policyqa.evaluation.run --retrieval-only` (fast), then wi
 | employee | public, internal | |
 | hr | + hr | |
 | auditor | + audit | reads the audit log |
-| admin | + audit | reads the audit log |
+| admin | + audit | reads the audit log, uploads documents |
 
 A restricted topic gets the same reply as a topic no policy covers, so users can't tell a hidden policy exists.
 

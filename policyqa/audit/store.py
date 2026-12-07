@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE TABLE IF NOT EXISTS feedback (
     request_id TEXT, ts REAL, user TEXT, rating INTEGER, comment TEXT, corrected_answer TEXT);
 """
+# Added later; created on old databases too. The answer text is generated from passages
+# the user was allowed to see, so storing it does not leak restricted content.
+EXTRA_COLUMNS = {"answer": "TEXT", "reference_date": "TEXT", "version_note": "TEXT", "flags": "TEXT",
+                 "scores": "TEXT", "llm_calls": "INTEGER", "raw_model_output": "TEXT"}
 
 
 class AuditStore:
@@ -32,14 +36,24 @@ class AuditStore:
         self.path, self.index_hash = path, index_hash
         with sqlite3.connect(path) as con:
             con.executescript(SCHEMA)
+            have = {r[1] for r in con.execute("PRAGMA table_info(audit)")}
+            for col, typ in EXTRA_COLUMNS.items():
+                if col not in have:
+                    con.execute(f"ALTER TABLE audit ADD COLUMN {col} {typ}")
 
     def log_request(self, user: str, result: dict, model: str = "", prompt_version: str = "") -> None:
-        row = (result["request_id"], time.time(), user, result["role"], result["question"],
-               json.dumps(result["retrieved"]), json.dumps([c["evidence_id"] for c in result["citations"]]),
-               result["status"], json.dumps(result["issues"]), model, prompt_version, self.index_hash,
-               result.get("seconds"))
-        with sqlite3.connect(self.path) as con:
-            con.execute("INSERT OR REPLACE INTO audit VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+        row = {"request_id": result["request_id"], "ts": time.time(), "user": user, "role": result["role"],
+               "question": result["question"], "retrieved": json.dumps(result["retrieved"]),
+               "cited": json.dumps([c["evidence_id"] for c in result["citations"]]), "status": result["status"],
+               "issues": json.dumps(result["issues"]), "model": model, "prompt_version": prompt_version,
+               "index_hash": self.index_hash, "seconds": result.get("seconds"),
+               "answer": result.get("answer", ""), "reference_date": result.get("reference_date", ""),
+               "version_note": result.get("version_note", ""), "flags": json.dumps(result.get("flags", [])),
+               "scores": json.dumps(result.get("scores", {})), "llm_calls": result.get("llm_calls", 0),
+               "raw_model_output": json.dumps(result.get("raw", []))}
+        cols = ", ".join(row)
+        with sqlite3.connect(self.path) as con:          # append-only: never update or delete a record
+            con.execute(f"INSERT INTO audit ({cols}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
 
     def add_feedback(self, request_id: str, user: str, rating: int, comment: str = "", corrected: str = "") -> None:
         with sqlite3.connect(self.path) as con:

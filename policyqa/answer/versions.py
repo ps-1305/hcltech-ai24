@@ -42,6 +42,31 @@ def in_force(registry: list[dict], ref: date | None = None) -> set[str]:
     return keep
 
 
+def version_flags(registry: list[dict], cited_doc_ids: set[str], ref: date, allowed: set[str]) -> list[str]:
+    """Notes shown with an answer (FR-04): unknown version facts of a cited source,
+    and newer versions that take effect after the reference date. Only documents
+    the user may see are mentioned (FR-07)."""
+    notes = []
+    by_id = {d["doc_id"]: d for d in registry}
+    for did in sorted(cited_doc_ids):
+        d = by_id.get(did)
+        if not d:
+            continue
+        unknown = [k.replace("_", " ") for k in ("status", "version", "effective_date") if d.get(k) == "unknown"]
+        if unknown:
+            notes.append(f"{d['title']}: {', '.join(unknown)} unknown in the source document; confirm with the owner "
+                         f"({d.get('owner', 'policy owner')}).")
+        if d.get("status") == "superseded":
+            notes.append(f"{d['title']} version {d['version']} is marked superseded; it is used because it is "
+                         f"the version in force on {ref.isoformat()}.")
+        for n in registry:
+            eff = _date(n.get("effective_date"))
+            if (n["family"] == d["family"] and n["doc_id"] != did and n.get("visibility") in allowed
+                    and n.get("status") == "approved" and eff and eff > ref):
+                notes.append(f"A newer {n['title']} (version {n['version']}) takes effect on {eff.isoformat()}.")
+    return notes
+
+
 def reference_date(question: str) -> date | None:
     """A date named in the question: an ISO date, or an Indian fiscal year
     (FY2026 = April 2025 to March 2026, so its middle, 1 October 2025, is used).

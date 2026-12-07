@@ -49,6 +49,19 @@ class HybridIndex:
         index.add(emb)
         return cls(chunks, index, BM25().fit([c.index_text() for c in chunks]), embedder)
 
+    def add(self, chunks: list[Chunk]) -> None:
+        """Add new chunks (an uploaded document) without rebuilding: embed only the new
+        chunks, append them to FAISS and refit BM25 (cheap) over all chunks."""
+        if not chunks:
+            return
+        self.faiss.add(self.embedder.encode([c.index_text() for c in chunks]))
+        self.chunks = self.chunks + chunks
+        self.bm25 = BM25().fit([c.index_text() for c in self.chunks])
+        self._vis = np.array([c.visibility for c in self.chunks])
+        self._doc = np.array([c.doc_id for c in self.chunks])
+        self._family = np.array([c.family for c in self.chunks])
+        self.by_id = {c.chunk_id: c for c in self.chunks}
+
     def save(self, path: Path) -> None:
         path.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self.faiss, str(path / "faiss.index"))

@@ -9,9 +9,9 @@ import asyncio
 import math
 from functools import lru_cache
 
-from policyqa.answer.compare import compare_documents
-from policyqa.answer.pipeline import Assistant, load_parts, make_llm
-from policyqa.security.auth import ROLE_ACCESS
+from policyqa.answer.compare import compare_documents, compare_topic as _compare_topic
+from policyqa.answer.pipeline import Assistant, index_hash, load_parts, make_llm
+from policyqa.security.auth import CAN_UPLOAD, ROLE_ACCESS
 from policyqa.security.auth import login as _login
 
 
@@ -58,6 +58,7 @@ def _view(r: dict) -> dict:
     return {
         "answer": r["answer"], "status": r["status"], "request_id": r["request_id"],
         "version_note": r["version_note"], "conflicts": r["conflicts"], "seconds": r["seconds"],
+        "reference_date": r["reference_date"], "flags": r.get("flags", []), "missing": r.get("missing", ""),
         "evaluation": _evaluation(r),
         "citations": [{"id": c["n"], "source": f"{c['doc']} (v{c['version']}, {c['status']})",
                        "location": f"{c['section']} · page {c['page']}",
@@ -86,6 +87,26 @@ def compare(role: str, doc_a: str, doc_b: str, section: str = "") -> list[dict]:
     if doc_a not in docs or doc_b not in docs:                 # same refusal wording as a missing document
         raise PermissionError("document not available")
     return compare_documents(parts()[0], doc_a, doc_b, section)
+
+
+def compare_topic(role: str, doc_a: str, doc_b: str, topic: str) -> dict:
+    """Cross-document or version comparison on one topic, with cited differences (FR-05)."""
+    docs = visible_docs(role)
+    if doc_a not in docs or doc_b not in docs:
+        raise PermissionError("document not available")
+    return asyncio.run(_compare_topic(parts()[0], make_llm(), topic, doc_a, doc_b, ROLE_ACCESS[role]))
+
+
+def upload_document(role: str, user: str, filename: str, data: bytes, **meta) -> dict:
+    """Admin upload: parse, chunk, index and register one document (FR-01). Checked
+    here on the server, not only by hiding the button in the UI."""
+    if role not in CAN_UPLOAD:
+        raise PermissionError("only an admin can upload documents")
+    from policyqa.ingest.upload import ingest_upload
+    index, registry, audit = parts()
+    report = ingest_upload(index, registry, filename, data, uploaded_by=user, **meta)
+    audit.index_hash = index_hash()            # new answers are logged against the new index
+    return report
 
 
 def audit_rows(role: str) -> list[dict]:

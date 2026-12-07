@@ -9,7 +9,7 @@ from html import escape
 import streamlit as st
 
 import backend
-from policyqa.security.auth import CAN_READ_AUDIT
+from policyqa.security.auth import CAN_READ_AUDIT, CAN_UPLOAD
 
 ACCENT = "#2B7FD6"
 
@@ -20,6 +20,7 @@ TURN_VIEWS = [
 ]
 TOOL_VIEWS = [("Compare", ":material/compare_arrows:")]
 AUDIT_VIEW = ("Audit log", ":material/receipt_long:")
+UPLOAD_VIEW = ("Upload", ":material/upload_file:")
 
 SUGGESTIONS = [
     "Within how many days must a customer grievance be resolved?",
@@ -141,7 +142,8 @@ if "user" not in state:                       # login gate: the role comes from 
                 st.error("Wrong username or password.")
     st.stop()
 
-VIEWS = TURN_VIEWS + TOOL_VIEWS + ([AUDIT_VIEW] if state.role in CAN_READ_AUDIT else [])
+VIEWS = (TURN_VIEWS + TOOL_VIEWS + ([UPLOAD_VIEW] if state.role in CAN_UPLOAD else [])
+         + ([AUDIT_VIEW] if state.role in CAN_READ_AUDIT else []))
 NAMES = [v[0] for v in VIEWS]
 TURN_NAMES = [v[0] for v in TURN_VIEWS]
 
@@ -161,19 +163,76 @@ def render_feedback(turn: dict) -> None:
 def render_compare() -> None:
     docs = backend.visible_docs(state.role)
     ids = list(docs)
-    a = st.selectbox("Old version", ids, format_func=docs.get,
+    if len(ids) < 2:
+        st.caption("You need at least two documents to compare.")
+        return
+    a = st.selectbox("Document A", ids, format_func=docs.get,
                      index=ids.index("antifraud-fy2026") if "antifraud-fy2026" in ids else 0)
-    b = st.selectbox("New version", ids, format_func=docs.get,
-                     index=ids.index("antifraud-fy2027") if "antifraud-fy2027" in ids else 0)
-    section = st.text_input("Only sections containing (optional)")
-    if st.button("Compare", type="primary"):
-        rows = [r for r in backend.compare(state.role, a, b, section) if r["status"] != "same"]
-        if not rows:
-            st.caption("No differences found.")
-        for row in rows:
-            with st.expander(f"{row['section']}: {row['status']}"):
-                for ch in row["changes"][:50]:
-                    st.markdown(f"- **{ch['change']}**: ~~{ch['old']}~~ → {ch['new']}")
+    b = st.selectbox("Document B", ids, format_func=docs.get,
+                     index=ids.index("antifraud-fy2027") if "antifraud-fy2027" in ids else 1)
+    topic_tab, diff_tab = st.tabs(["Compare on a topic", "Section-by-section diff"])
+    with topic_tab:
+        topic = st.text_input("Topic", placeholder="e.g. how suspected fraud must be reported")
+        if st.button("Summarise differences", type="primary", disabled=not topic.strip()):
+            with st.spinner("Reading both documents..."):
+                r = backend.compare_topic(state.role, a, b, topic.strip())
+            (st.success if r["status"] == "answered" else st.warning)(r["summary"])
+            for i, d in enumerate(r["differences"], 1):
+                st.markdown(f"**{i}. {escape(d['point'])}**")
+                ca, cb = st.columns(2)
+                for col, side in ((ca, d["a"]), (cb, d["b"])):
+                    col.markdown(
+                        f'<div class="cite"><div class="src">{escape(side["doc"])} (v{escape(side["version"])}) · '
+                        f'{escape(side["section"])} · page {side["page"]}</div>{escape(side["quote"])}</div>',
+                        unsafe_allow_html=True)
+            st.caption("Information from the documents, not legal or compliance advice.")
+    with diff_tab:
+        section = st.text_input("Only sections containing (optional)")
+        if st.button("Show diff"):
+            rows = [r for r in backend.compare(state.role, a, b, section) if r["status"] != "same"]
+            if not rows:
+                st.caption("No differences found.")
+            for row in rows:
+                with st.expander(f"{row['section']}: {row['status']}"):
+                    for ch in row["changes"][:50]:
+                        st.markdown(f"- **{ch['change']}**: ~~{ch['old']}~~ → {ch['new']}")
+
+
+def render_upload() -> None:
+    st.markdown("#### Upload a policy document")
+    st.caption("PDF, DOCX or TXT. Leave a field empty if the document does not state it: it is stored as "
+               "\"unknown\" and flagged in answers, never guessed.")
+    with st.form("upload", clear_on_submit=False):
+        f = st.file_uploader("File", type=["pdf", "docx", "txt", "md"])
+        title = st.text_input("Title *")
+        c1, c2 = st.columns(2)
+        version = c1.text_input("Version", placeholder="e.g. 2.0")
+        eff = c2.text_input("Effective date (YYYY-MM-DD)")
+        c3, c4 = st.columns(2)
+        status = c3.selectbox("Status", ["approved", "draft", "unknown", "superseded", "withdrawn"])
+        visibility = c4.selectbox("Who can see it", ["internal", "public", "hr", "audit"],
+                                  help="internal: all employees · hr: HR, auditors, admins · audit: auditors, admins")
+        c5, c6 = st.columns(2)
+        family = c5.text_input("Policy family (same for every version)", help="Leave empty to derive it from the title")
+        owner = c6.text_input("Owner (team to ask)")
+        if st.form_submit_button("Upload and index", type="primary"):
+            if not f or not title.strip():
+                st.error("A file and a title are required.")
+                return
+            try:
+                with st.spinner("Parsing, chunking and indexing..."):
+                    rep = backend.upload_document(state.role, state.user, f.name, f.getvalue(), title=title,
+                                                  version=version, effective_date=eff, status=status,
+                                                  visibility=visibility, family=family, owner=owner)
+            except (ValueError, PermissionError) as e:
+                st.error(str(e))
+                return
+            st.success(f"Indexed {rep['doc_id']}: {rep['pages']} page(s), {rep['sections']} section(s), "
+                       f"{rep['chunks']} chunk(s). It can be asked about now.")
+            if rep["superseded"]:
+                st.info("Marked superseded (still searchable by date and in Compare): " + ", ".join(rep["superseded"]))
+            for w in rep["warnings"] + [f"{k.replace('_', ' ')} unknown" for k in rep["unknown_fields"]]:
+                st.warning(w)
 
 
 def render_audit() -> None:
@@ -198,9 +257,14 @@ def render_turn(turn: dict, view: str) -> None:
                 st.markdown(pills, unsafe_allow_html=True)
             if turn["version_note"]:
                 st.warning(turn["version_note"])
+            for fl in turn.get("flags", []):
+                st.warning(fl)
+            if not answered and turn.get("missing"):
+                st.caption(f"Missing evidence: {turn['missing']}")
             for c in turn["conflicts"]:
                 st.error(f"Conflict: {c}")
-            st.caption(f"Request {turn['request_id']} · not legal or compliance advice")
+            st.caption(f"Based on the policies in force on {turn.get('reference_date', 'today')} · "
+                       f"Request {turn['request_id']} · information, not legal or compliance advice")
             render_feedback(turn)
         elif view == "Evaluation":
             for m in turn["evaluation"]:
@@ -267,6 +331,8 @@ with chat_col:
         render_compare()
     elif state.view == "Audit log":
         render_audit()
+    elif state.view == "Upload":
+        render_upload()
     elif has_answer:
         render_turn(state.turns[state.selected], state.view)
     else:

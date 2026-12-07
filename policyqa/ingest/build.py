@@ -15,20 +15,50 @@ from policyqa.ingest.chunk import chunk_document
 from policyqa.ingest.loaders import load
 from policyqa.ingest.sections import split_sections
 
-REQUIRED = ("doc_id", "file", "title", "family")
+REQUIRED = ("doc_id", "file", "title", "family", "visibility")
+STATUSES = ("approved", "superseded", "draft", "withdrawn", "unknown")
+VISIBILITY = ("public", "internal", "hr", "audit")
+
+
+def check_entry(d: dict) -> None:
+    """Fail closed: a document with a missing or misspelt visibility or status is
+    rejected, never silently shown to everyone or silently dropped."""
+    missing = [k for k in REQUIRED if not d.get(k)]
+    if missing:
+        raise ValueError(f"registry entry {d.get('doc_id', '?')} lacks {missing}")
+    if d["visibility"] not in VISIBILITY:
+        raise ValueError(f"{d['doc_id']}: visibility must be one of {VISIBILITY}")
+    if d["status"] not in STATUSES:
+        raise ValueError(f"{d['doc_id']}: status must be one of {STATUSES}")
+
+
+def check_families(docs: list[dict]) -> None:
+    """Every version of a policy has the same visibility, so a user never sees
+    v2 as current while v3 is hidden from them (FR-01, FR-07)."""
+    seen: dict[str, str] = {}
+    for d in docs:
+        v = seen.setdefault(d["family"], d["visibility"])
+        if v != d["visibility"]:
+            raise ValueError(f"family {d['family']}: all versions need the same visibility ({v} vs {d['visibility']})")
 
 
 def load_registry(path: Path = REGISTRY) -> list[dict]:
     docs = yaml.safe_load(Path(path).read_text(encoding="utf-8"))["documents"]
     for d in docs:
-        missing = [k for k in REQUIRED if not d.get(k)]
-        if missing:
-            raise ValueError(f"registry entry {d.get('doc_id', '?')} lacks {missing}")
-        d.setdefault("version", "unknown")
-        d.setdefault("status", "unknown")
-        d.setdefault("visibility", "internal")
-        d.setdefault("effective_date", "unknown")
+        d["version"] = str(d.get("version") or "unknown")
+        d["status"] = str(d.get("status") or "unknown").lower()
+        d["effective_date"] = str(d.get("effective_date") or "unknown")
+        check_entry(d)
+    check_families(docs)
     return docs
+
+
+def save_registry(docs: list[dict], path: Path = REGISTRY) -> None:
+    """Rewrite the registry, keeping the comment header above `documents:`."""
+    text = Path(path).read_text(encoding="utf-8")
+    header = text[: text.index("documents:")]
+    Path(path).write_text(header + yaml.safe_dump({"documents": docs}, sort_keys=False, allow_unicode=True),
+                          encoding="utf-8")
 
 
 def build(log=print) -> None:

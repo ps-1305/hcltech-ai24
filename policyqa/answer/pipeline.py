@@ -18,13 +18,23 @@ from datetime import date
 from policyqa.answer.guardrails import verify
 from policyqa.answer.prompts import PROMPT_VERSION, SYSTEM, user_message
 from policyqa.answer.schema import Draft
-from policyqa.answer.versions import in_force, reference_date
+from policyqa.answer.versions import in_force, reference_date, version_flags
 from policyqa.config import (ANSWER_MAX_TOKENS, GROQ_API_KEY, INDEX_DIR, LLM_PROVIDER, MAX_RETRIES,
                              MIN_EVIDENCE_SCORE, TOP_K)
 from policyqa.security.auth import ROLE_ACCESS
 
 NO_ANSWER = ("The policies available to you do not cover this. "
              "Please contact the policy owner or the Compliance team.")
+
+
+def raw_text(data) -> str:
+    """The model's reply text, from an Ollama reply ({"message": ...}) or an
+    OpenAI-compatible one such as Groq ({"choices": [{"message": ...}]}), for the audit log."""
+    if not isinstance(data, dict):
+        return str(data or "")
+    if data.get("choices"):
+        return (data["choices"][0].get("message") or {}).get("content") or ""
+    return (data.get("message") or {}).get("content") or ""
 
 
 def _cite(n: int, c, quote: str) -> dict:
@@ -46,8 +56,8 @@ class Assistant:
                   "reference_date": ref.isoformat(), "retrieved": [h.chunk.chunk_id for h in hits],
                   "top_score": round(hits[0].score, 3) if hits else None,
                   "scores": {h.chunk.chunk_id: round(h.score, 3) for h in hits}, "status": "declined",
-                  "answer": NO_ANSWER, "citations": [], "version_note": "", "conflicts": [],
-                  "missing": "", "issues": [], "llm_calls": 0}
+                  "answer": NO_ANSWER, "citations": [], "version_note": "", "conflicts": [], "flags": [],
+                  "missing": "", "issues": [], "llm_calls": 0, "raw": []}
         if not hits or hits[0].score < MIN_EVIDENCE_SCORE:          # early decline (FR-06)
             result["missing"] = "No passage matched the question closely enough."
             return self._finish(result, user, t0)
@@ -56,10 +66,11 @@ class Assistant:
         feedback = None
         for attempt in range(MAX_RETRIES + 1):
             msg = user_message(question, [h.chunk for h in hits], feedback)
-            draft, _, _ = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
-                                               output_format=Draft, effort="low",
-                                               max_tokens=ANSWER_MAX_TOKENS, tag=f"answer-{attempt}")
+            draft, _, raw = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
+                                                 output_format=Draft, effort="low",
+                                                 max_tokens=ANSWER_MAX_TOKENS, tag=f"answer-{attempt}")
             result["llm_calls"] += 1
+            result["raw"].append(raw_text(raw))
             if draft is None:
                 feedback = ["Your reply did not match the required JSON format."]
                 continue
@@ -72,6 +83,8 @@ class Assistant:
                               conflicts=draft.conflicts, issues=[],
                               citations=[_cite(i + 1, evidence[c.evidence_id], c.quote)
                                          for i, c in enumerate(draft.citations)])
+                result["flags"] = version_flags(self.registry, {evidence[c.evidence_id].doc_id for c in draft.citations},
+                                                ref, allowed)
                 break
             feedback = result["issues"] = verdict.issues
         return self._finish(result, user, t0)

@@ -1,7 +1,7 @@
 # Document registry: one entry per file in dataset/. The index build reads this.
 #
 #   family      all versions of one policy share a family (used by the version rule)
-#   status      approved | superseded | draft | unknown
+#   status      approved | superseded | draft | withdrawn | unknown
 #   visibility  public | internal | hr | audit   (who may see it: see policyqa/security/auth.py)
 #   effective_date  ISO date, or "unknown"
 #   synthetic   true for documents we wrote ourselves (trap/test docs), never for the real base set
@@ -84,7 +84,7 @@ documents:
     file: policy-for-protection-of-policyholder.pdf
     title: Policy for Protection of Policyholders' Interests
     family: POLICYHOLDER
-    version: unknown
+    version: "1.13"                 # footer: "Version 1.13 - January 13, 2026"
     effective_date: unknown
     status: approved
     visibility: public
