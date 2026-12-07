@@ -11,94 +11,108 @@ import streamlit as st
 import backend
 from policyqa.security.auth import CAN_READ_AUDIT
 
-ACCENT = "#0066AE"
+ACCENT = "#2B7FD6"
 
 TURN_VIEWS = [
     ("Answer", ":material/chat_bubble:"),
     ("Evaluation", ":material/fact_check:"),
     ("Citations", ":material/format_quote:"),
 ]
-OTHER_VIEWS = [("Compare", ":material/compare_arrows:")]
+TOOL_VIEWS = [("Compare", ":material/compare_arrows:")]
 AUDIT_VIEW = ("Audit log", ":material/receipt_long:")
 
-st.set_page_config(
-    page_title="Policy Q&A",
-    page_icon=":material/forum:",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+SUGGESTIONS = [
+    "Within how many days must a customer grievance be resolved?",
+    "What is the time limit for filing a sexual harassment complaint?",
+    "Which email address can I use to raise a whistle blower concern?",
+]
 
-st.markdown(
-    f"""
-    <style>
-    :root {{ --accent: {ACCENT}; --surface: #0d0d0d; --surface-2: #141414; --line: #232323; }}
-    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
-    [data-testid="stBottom"], [data-testid="stBottom"] > div {{ background: #000 !important; }}
-    [data-testid="stHeader"] {{ height: 0; }}
-    [data-testid="stToolbar"], [data-testid="stDecoration"], footer {{ display: none; }}
-    .block-container {{ max-width: 1200px; padding-top: 3.5rem; padding-bottom: 7rem; }}
+st.set_page_config(page_title="Policy Q&A", page_icon=":material/policy:", layout="wide",
+                   initial_sidebar_state="collapsed")
 
-    h1 {{ font-weight: 600; letter-spacing: -0.02em; }}
-    .app-title {{ display:flex; align-items:center; gap:.6rem; margin-bottom:1.25rem; }}
-    .app-title .dot {{ width:12px; height:12px; border-radius:50%; background:var(--accent);
-                       box-shadow:0 0 14px var(--accent); }}
-    .app-title span.t {{ font-size:1.15rem; font-weight:600; letter-spacing:.01em; }}
-    .app-title span.s {{ color:#8a8a8a; font-size:.85rem; margin-left:.4rem; }}
+CSS = """
+<style>
+:root { --accent: __ACCENT__; --bg: #0b0d10; --surface: #12161b; --surface-2: #181d24;
+        --line: #232a33; --text: #e6e9ee; --muted: #8b95a3; --ok: #3fb68b; --warn: #d9a441; --bad: #e0675d; }
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+[data-testid="stBottom"], [data-testid="stBottom"] > div { background: var(--bg) !important; }
+html, body, .stApp { font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); }
+[data-testid="stHeader"] { height: 0; }
+[data-testid="stToolbar"], [data-testid="stDecoration"], footer { display: none; }
+.block-container { max-width: 1280px; padding-top: 2.2rem; padding-bottom: 8rem; }
 
-    [data-testid="stChatMessage"] {{
-        background: var(--surface); border:1px solid var(--line);
-        border-radius: 16px; padding: 1rem 1.15rem;
-    }}
-    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
-        background: var(--accent); border-color: var(--accent);
-    }}
-    [data-testid="stChatMessageAvatarUser"] {{ background:#fff !important; color:var(--accent) !important; }}
-    [data-testid="stChatMessageAvatarAssistant"] {{ background:var(--accent) !important; color:#fff !important; }}
+/* title bar */
+.app-title { display: flex; align-items: center; gap: .7rem; padding-bottom: 1rem; margin-bottom: 1.4rem;
+             border-bottom: 1px solid var(--line); }
+.app-title .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.app-title .t { font-size: 1.1rem; font-weight: 650; letter-spacing: .01em; }
+.app-title .s { color: var(--muted); font-size: .85rem; margin-left: .5rem; }
 
-    .st-key-viewnav, .st-key-qmenu {{ position: sticky; top: 3.5rem; }}
-    .st-key-viewnav button {{
-        width: 100%; justify-content: flex-start; border-radius: 12px;
-        background: var(--surface); border:1px solid var(--line); color:#d8d8d8;
-        transition: border-color .15s, background .15s;
-    }}
-    .st-key-viewnav button:hover {{ border-color: var(--accent); color:#fff; }}
-    .st-key-viewnav button[kind="primary"] {{ background: var(--accent); border-color: var(--accent); color:#fff; }}
+/* left navigation and history rail */
+.nav-label { color: var(--muted); font-size: .68rem; font-weight: 650; letter-spacing: .12em;
+             margin: 1.1rem 0 .45rem .2rem; }
+.nav-label:first-child { margin-top: 0; }
+.st-key-viewnav, .st-key-qmenu { position: sticky; top: 2.2rem; }
+.st-key-viewnav button, .st-key-qmenu button {
+    width: 100%; justify-content: flex-start; text-align: left; border-radius: 10px; min-height: 2.35rem;
+    background: transparent; border: 1px solid transparent; color: #c3cad4; font-size: .9rem;
+    transition: background .15s, border-color .15s, color .15s; }
+.st-key-viewnav button:hover, .st-key-qmenu button:hover { background: var(--surface-2); border-color: var(--line); color: #fff; }
+.st-key-viewnav button[kind="primary"], .st-key-qmenu button[kind="primary"],
+.st-key-viewnav button[data-testid="stBaseButton-primary"], .st-key-qmenu button[data-testid="stBaseButton-primary"] {
+    background: rgba(43,127,214,.16); border-color: rgba(43,127,214,.55); color: #fff; }
+.st-key-viewnav button > div, .st-key-qmenu button > div { justify-content: flex-start !important; width: 100%; }
+.st-key-qmenu button p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.userchip { display: flex; align-items: center; gap: .6rem; margin: 1.4rem 0 .5rem; padding: .6rem .7rem;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.userchip .av { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff;
+                display: flex; align-items: center; justify-content: center; font-weight: 650; font-size: .85rem; }
+.userchip b { display: block; font-size: .88rem; line-height: 1.1; }
+.userchip span { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
 
-    .st-key-qmenu {{
-        background: var(--surface); border:1px solid var(--line); border-radius: 999px;
-        padding: .5rem .25rem; gap:.4rem; align-items:center;
-    }}
-    .st-key-qmenu button {{
-        width: 2.1rem; min-height: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%;
-        background: transparent; border:1px solid transparent; color:#9a9a9a; font-size:.8rem;
-    }}
-    .st-key-qmenu button:hover {{ border-color: var(--accent); color:#fff; }}
-    .st-key-qmenu button[kind="primary"] {{ background: var(--accent); color:#fff; border-color: var(--accent); }}
-    .qmenu-label {{ color:#6f6f6f; font-size:.7rem; font-weight:600; letter-spacing:.1em; text-align:center; margin-bottom:.1rem; }}
+/* conversation */
+[data-testid="stChatMessage"] { background: var(--surface); border: 1px solid var(--line);
+                                border-radius: 14px; padding: 1rem 1.2rem; margin-bottom: .8rem; }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background: #0f2236; border-color: #1c3a5c; }
+[data-testid="stChatMessageAvatarUser"] { background: #fff !important; color: var(--accent) !important; }
+[data-testid="stChatMessageAvatarAssistant"] { background: var(--accent) !important; color: #fff !important; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .7rem; }
+.chip { font-size: .72rem; padding: .18rem .6rem; border-radius: 999px; border: 1px solid var(--line);
+        color: var(--muted); background: var(--surface-2); }
+.chip.ok { color: var(--ok); border-color: rgba(63,182,139,.4); background: rgba(63,182,139,.08); }
+.chip.bad { color: var(--warn); border-color: rgba(217,164,65,.4); background: rgba(217,164,65,.08); }
+.pill { display: inline-block; font-size: .78rem; padding: .22rem .65rem; margin: .15rem .3rem .15rem 0;
+        border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); color: #b7c0cc; }
+.pill b { color: var(--accent); margin-right: .25rem; }
 
-    [data-testid="stChatInput"] {{ background: var(--surface); border:1px solid var(--line); border-radius: 999px; }}
-    [data-testid="stChatInput"]:focus-within {{ border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }}
-    [data-testid="stChatInput"] button[kind="primary"],
-    [data-testid="stChatInputSubmitButton"] {{ background: var(--accent); color:#fff; border-radius:50%; }}
+/* chat box */
+[data-testid="stBottomBlockContainer"] { max-width: 1280px; padding-bottom: 1.4rem; }
+[data-testid="stChatInput"] { background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+                              box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+[data-testid="stChatInput"]:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 24px rgba(0,0,0,.35); }
+[data-testid="stChatInput"] textarea { font-size: .98rem; }
+[data-testid="stChatInputSubmitButton"] { background: var(--accent); color: #fff; border-radius: 10px; }
 
-    .metric-card {{ background:var(--surface-2); border:1px solid var(--line); border-radius:12px;
-                    padding:.8rem 1rem; margin-bottom:.6rem; }}
-    .metric-card .row {{ display:flex; justify-content:space-between; font-weight:600; }}
-    .metric-card .note {{ color:#8a8a8a; font-size:.82rem; margin:.15rem 0 .5rem; }}
-    .bar {{ height:6px; background:#262626; border-radius:99px; overflow:hidden; }}
-    .bar > div {{ height:100%; background:var(--accent); border-radius:99px; }}
+/* evaluation and citations */
+.metric-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1.05rem; margin-bottom: .65rem; }
+.metric-card .row { display: flex; justify-content: space-between; font-weight: 600; font-size: .95rem; }
+.metric-card .note { color: var(--muted); font-size: .82rem; margin: .2rem 0 .55rem; }
+.bar { height: 6px; background: #1d242d; border-radius: 99px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 99px; }
+.cite { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+        padding: .7rem 1rem; border-radius: 0 10px 10px 0; margin-bottom: .65rem; font-size: .93rem; }
+.cite .src { font-size: .78rem; color: var(--muted); margin-bottom: .3rem; }
+.cite .src b { color: var(--accent); }
 
-    .cite {{ border-left:3px solid var(--accent); background:var(--surface-2);
-             padding:.6rem .9rem; border-radius:0 10px 10px 0; margin-bottom:.6rem; }}
-    .cite .src {{ font-size:.8rem; color:#8a8a8a; margin-bottom:.25rem; }}
-    .cite .src b {{ color:var(--accent); }}
-
-    .empty {{ text-align:center; color:#8a8a8a; padding:5rem 1rem; }}
-    .empty h2 {{ color:#ededed; font-weight:600; margin-bottom:.4rem; }}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+/* empty state and login */
+.empty { text-align: center; color: var(--muted); padding: 4.5rem 1rem 1.5rem; }
+.empty h2 { color: var(--text); font-weight: 650; margin-bottom: .4rem; }
+.login-card h2 { font-weight: 650; margin: .4rem 0 .2rem; }
+.login-card p { color: var(--muted); font-size: .88rem; }
+[data-testid="stForm"] { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem; }
+</style>
+""".replace("__ACCENT__", ACCENT)
+st.markdown(CSS, unsafe_allow_html=True)
 
 state = st.session_state
 state.setdefault("turns", [])
@@ -112,19 +126,22 @@ st.markdown(
 )
 
 if "user" not in state:                       # login gate: the role comes from here, never from a question
-    _, mid, _ = st.columns([1, 1.2, 1])
-    with mid, st.form("login"):
-        u = st.text_input("Username")
-        p = st.text_input("Password", type="password")
-        if st.form_submit_button("Log in", width="stretch"):
-            role = backend.login(u, p)
-            if role:
-                state.update(user=u, role=role)
-                st.rerun()
-            st.error("Wrong username or password.")
+    _, mid, _ = st.columns([1, 1.1, 1])
+    with mid:
+        st.markdown('<div class="login-card"><h2>Sign in</h2><p>Your role decides which policies you can see. '
+                    'Demo users: employee, hr, auditor, admin (password demo123).</p></div>', unsafe_allow_html=True)
+        with st.form("login"):
+            u = st.text_input("Username")
+            p = st.text_input("Password", type="password")
+            if st.form_submit_button("Log in", width="stretch", type="primary"):
+                role = backend.login(u, p)
+                if role:
+                    state.update(user=u, role=role)
+                    st.rerun()
+                st.error("Wrong username or password.")
     st.stop()
 
-VIEWS = TURN_VIEWS + OTHER_VIEWS + ([AUDIT_VIEW] if state.role in CAN_READ_AUDIT else [])
+VIEWS = TURN_VIEWS + TOOL_VIEWS + ([AUDIT_VIEW] if state.role in CAN_READ_AUDIT else [])
 NAMES = [v[0] for v in VIEWS]
 TURN_NAMES = [v[0] for v in TURN_VIEWS]
 
@@ -149,7 +166,7 @@ def render_compare() -> None:
     b = st.selectbox("New version", ids, format_func=docs.get,
                      index=ids.index("antifraud-fy2027") if "antifraud-fy2027" in ids else 0)
     section = st.text_input("Only sections containing (optional)")
-    if st.button("Compare"):
+    if st.button("Compare", type="primary"):
         rows = [r for r in backend.compare(state.role, a, b, section) if r["status"] != "same"]
         if not rows:
             st.caption("No differences found.")
@@ -169,18 +186,27 @@ def render_turn(turn: dict, view: str) -> None:
 
     with st.chat_message("assistant"):
         if view == "Answer":
+            answered = turn["status"] == "answered"
+            chips = ('<span class="chip ok">Answered</span>' if answered
+                     else '<span class="chip bad">Not covered by your documents</span>')
+            chips += f'<span class="chip">{len(turn["citations"])} source(s)</span><span class="chip">{turn["seconds"]} s</span>'
+            st.markdown(f'<div class="chips">{chips}</div>', unsafe_allow_html=True)
             st.markdown(turn["answer"])
+            if turn["citations"]:
+                pills = "".join(f'<span class="pill"><b>[{c["id"]}]</b>{escape(c["source"].split(" (")[0])} · '
+                                f'{escape(c["location"].split(" · ")[-1])}</span>' for c in turn["citations"])
+                st.markdown(pills, unsafe_allow_html=True)
             if turn["version_note"]:
                 st.warning(turn["version_note"])
             for c in turn["conflicts"]:
                 st.error(f"Conflict: {c}")
-            st.caption(f"Request {turn['request_id']} · {turn['seconds']} s · not legal or compliance advice")
+            st.caption(f"Request {turn['request_id']} · not legal or compliance advice")
             render_feedback(turn)
         elif view == "Evaluation":
             for m in turn["evaluation"]:
                 pct = int(m["score"] * 100)
                 st.markdown(
-                    f'<div class="metric-card"><div class="row"><span>{m["metric"]}</span>'
+                    f'<div class="metric-card"><div class="row"><span>{escape(m["metric"])}</span>'
                     f"<span>{pct}%</span></div><div class='note'>{escape(m['note'])}</div>"
                     f'<div class="bar"><div style="width:{pct}%"></div></div></div>',
                     unsafe_allow_html=True,
@@ -202,38 +228,35 @@ if state.view not in NAMES:
     state.view = "Answer"
 
 if has_answer:
-    nav_col, chat_col, menu_col = st.columns([1.5, 8, 0.6], gap="medium")
+    nav_col, chat_col, menu_col = st.columns([1.8, 7.4, 2.4], gap="large")
 else:
-    nav_col, chat_col = st.columns([1.5, 8.6], gap="medium")
+    nav_col, chat_col = st.columns([1.8, 9.8], gap="large")
 
 with nav_col:
     with st.container(key="viewnav"):
+        st.markdown('<div class="nav-label">WORKSPACE</div>', unsafe_allow_html=True)
         for name, icon in VIEWS:
-            if st.button(
-                name,
-                icon=icon,
-                key=f"view_{name}",
-                type="primary" if state.view == name else "secondary",
-                width="stretch",
-            ):
+            if name == "Compare":
+                st.markdown('<div class="nav-label">TOOLS</div>', unsafe_allow_html=True)
+            if st.button(name, icon=icon, key=f"view_{name}", width="stretch",
+                         type="primary" if state.view == name else "secondary"):
                 state.view = name
                 st.rerun()
-        st.caption(f"{state.user} · {state.role}")
-        if st.button("Log out", key="logout", width="stretch"):
+        st.markdown(f'<div class="userchip"><div class="av">{escape(state.user[:1].upper())}</div>'
+                    f'<div><b>{escape(state.user)}</b><span>{escape(state.role)}</span></div></div>',
+                    unsafe_allow_html=True)
+        if st.button("Log out", key="logout", icon=":material/logout:", width="stretch"):
             state.clear()
             st.rerun()
 
 if has_answer:
     with menu_col:
         with st.container(key="qmenu"):
-            st.markdown('<div class="qmenu-label">Q</div>', unsafe_allow_html=True)
-            for i, t in enumerate(state.turns):
-                if st.button(
-                    str(i + 1),
-                    key=f"q_{i}",
-                    help=t["question"],
-                    type="primary" if state.selected == i else "secondary",
-                ):
+            st.markdown('<div class="nav-label">HISTORY</div>', unsafe_allow_html=True)
+            for i in reversed(range(len(state.turns))):
+                q = state.turns[i]["question"]
+                if st.button(f"{i + 1}. {q[:32]}{'…' if len(q) > 32 else ''}", key=f"q_{i}", help=q, width="stretch",
+                             type="primary" if state.selected == i else "secondary"):
                     state.selected = i
                     if state.view not in TURN_NAMES:
                         state.view = "Answer"
@@ -247,13 +270,14 @@ with chat_col:
     elif has_answer:
         render_turn(state.turns[state.selected], state.view)
     else:
-        st.markdown(
-            '<div class="empty"><h2>What would you like to know?</h2>'
-            "Ask a question below. Answer, Evaluation and Citations appear once the first answer is ready.</div>",
-            unsafe_allow_html=True,
-        )
+        st.markdown('<div class="empty"><h2>What would you like to know?</h2>'
+                    'Ask about a policy, or try one of these.</div>', unsafe_allow_html=True)
+        for s in SUGGESTIONS:
+            if st.button(s, key=f"sug_{s[:20]}", icon=":material/arrow_forward:", width="stretch"):
+                state.pending = s
+                st.rerun()
 
-prompt = st.chat_input("Ask a question about the policies")
+prompt = st.chat_input("Ask a question about the policies") or state.pop("pending", None)
 
 if prompt:
     question = prompt.strip()
