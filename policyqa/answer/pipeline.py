@@ -43,7 +43,8 @@ class Assistant:
                                  doc_ids=in_force(self.registry, ref))
         result = {"request_id": uuid.uuid4().hex[:12], "question": question, "role": role,
                   "reference_date": ref.isoformat(), "retrieved": [h.chunk.chunk_id for h in hits],
-                  "top_score": round(hits[0].score, 3) if hits else None, "status": "declined",
+                  "top_score": round(hits[0].score, 3) if hits else None,
+                  "scores": {h.chunk.chunk_id: round(h.score, 3) for h in hits}, "status": "declined",
                   "answer": NO_ANSWER, "citations": [], "version_note": "", "conflicts": [],
                   "missing": "", "issues": [], "llm_calls": 0}
         if not hits or hits[0].score < MIN_EVIDENCE_SCORE:          # early decline (FR-06)

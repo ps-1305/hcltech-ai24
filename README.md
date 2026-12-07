@@ -44,7 +44,8 @@ Evaluation: `python -m policyqa.evaluation.run --retrieval-only` (fast), then wi
 | `policyqa/security/` | users, password hashing, role access | FR-07 | Rudra |
 | `policyqa/audit/` | audit log and feedback | FR-08 | Rudra |
 | `policyqa/evaluation/` + `data/eval/` | question set, metrics, runner | FR-09 | Rudra |
-| `app.py` | Streamlit UI | FR-10 | D |
+| `app.py` | Streamlit UI (login, ask, evaluation, citations, compare, audit log) | FR-10 | D |
+| `backend.py` | adapter: the only module `app.py` calls; turns pipeline results into what the UI shows | | D |
 
 ## Roles
 
