@@ -1,4 +1,4 @@
-# hcltech-ai24: Policy Q&A and Compliance Evidence Assistant
+# Policy Q&A and Compliance Evidence Assistant
 
 Answers questions about company policies with exact source references, compares
 versions, and declines when the documents don't support an answer. It finds and
