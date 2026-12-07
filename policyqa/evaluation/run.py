@@ -13,6 +13,7 @@ import asyncio
 import json
 import time
 from datetime import date
+from pathlib import Path
 
 from policyqa.answer.versions import in_force, reference_date
 from policyqa.config import EVAL_DIR, MIN_EVIDENCE_SCORE, TOP_K
@@ -21,6 +22,7 @@ from policyqa.security.auth import ROLE_ACCESS
 
 
 def load_questions(path=EVAL_DIR / "questions.jsonl") -> list[dict]:
+    path = Path(path)
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.lstrip().startswith("//"):
@@ -28,9 +30,13 @@ def load_questions(path=EVAL_DIR / "questions.jsonl") -> list[dict]:
     return rows
 
 
+def as_of(q: dict) -> date | None:
+    return date.fromisoformat(q["as_of"]) if q.get("as_of") else None
+
+
 def retrieval_only(index, registry, q: dict) -> dict:
     t0 = time.time()
-    ref = reference_date(q["question"]) or date.today()
+    ref = as_of(q) or reference_date(q["question"]) or date.today()
     hits = index.search(q["question"], top_k=TOP_K, visibility=ROLE_ACCESS[q["role"]],
                         doc_ids=in_force(registry, ref))
     weak = not hits or hits[0].score < MIN_EVIDENCE_SCORE
@@ -45,7 +51,7 @@ async def run(args) -> dict:
     if args.mode:
         index.mode = args.mode
     visibility_of = {d["doc_id"]: d["visibility"] for d in registry}
-    questions = load_questions()[: args.limit or None]
+    questions = load_questions(args.file)[: args.limit or None]
     assistant = None if args.retrieval_only else Assistant(index, make_llm(), registry, audit)
 
     out_dir = EVAL_DIR / "results"
@@ -57,12 +63,15 @@ async def run(args) -> dict:
             if assistant is None:
                 r = retrieval_only(index, registry, q)
             else:
-                r = await assistant.ask(q["question"], user="eval", role=q["role"])
+                r = await assistant.ask(q["question"], user="eval", role=q["role"], ref=as_of(q))
             s = score_row(q, r, ROLE_ACCESS[q["role"]], visibility_of)
             rows.append(s)
             f.write(json.dumps({**s, "question": q["question"], "answer": r.get("answer", ""),
-                                "top_score": r.get("top_score")}) + "\n")
-            print(f"{q['id']:8s} {s['status']:9s} ok={s['abstain_ok']!s:5s} hit={s['hit@k']!s:5s} {q['question'][:60]}")
+                                "version_note": r.get("version_note", ""), "conflicts": r.get("conflicts", []),
+                                "cited": [c["evidence_id"] for c in r.get("citations", [])],
+                                "gold_answer": q.get("gold_answer", ""), "top_score": r.get("top_score")}) + "\n")
+            print(f"{q['id']:6s} {s['behaviour']:15s} {s['status']:9s} ok={s['behaviour_ok']!s:5s} "
+                  f"hit={s['hit@k']!s:5s} {r.get('seconds')}s {q['question'][:50]}", flush=True)
 
     summary = {"mode": index.mode, "retrieval_only": args.retrieval_only, "top_k": TOP_K,
                "min_evidence_score": MIN_EVIDENCE_SCORE, **summarize(rows), "by_type": by_type(rows)}
@@ -74,5 +83,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--file", default=str(EVAL_DIR / "questions.jsonl"), help="questions JSONL")
     ap.add_argument("--mode", choices=["bm25", "dense", "hybrid", "hybrid_rerank", "dense_rerank"])
     print(json.dumps(asyncio.run(run(ap.parse_args())), indent=2))

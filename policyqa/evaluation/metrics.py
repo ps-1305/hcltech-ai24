@@ -29,8 +29,38 @@ def first_hit_rank(retrieved: list[str], gold: list[str]) -> int | None:
     return None
 
 
+ANSWER_BEHAVIOURS = {"answer", "answer_flag", "flag_conflict", "correct_premise", "compare"}
+
+
+def expected(q: dict) -> str:
+    """'answer', 'decline' or 'clarify' (question bank v2 rows carry a `behaviour` label)."""
+    b = q.get("behaviour")
+    if b is None:
+        return q["expect"]
+    return "decline" if b == "abstain" else "clarify" if b == "clarify" else "answer"
+
+
+def behaviour_ok(q: dict, r: dict) -> bool | None:
+    """Did the reply show the labelled behaviour? None = behaviour we do not support (clarify)."""
+    b, answered = q.get("behaviour"), r.get("status") == "answered"
+    if b is None:
+        return (not answered) if q["expect"] == "decline" else answered
+    if b == "clarify":
+        return None
+    if b == "abstain":
+        return not answered
+    if b == "flag_conflict":
+        return answered and bool(r.get("conflicts"))
+    if b == "answer_flag":
+        return answered and bool(r.get("version_note"))
+    if q.get("type") == "conflict" and b == "answer":           # false-conflict case: answer without a flag
+        return answered and not r.get("conflicts")
+    return answered
+
+
 def score_row(q: dict, r: dict, allowed_visibility: set[str], visibility_of: dict[str, str]) -> dict:
     """One question's scores. `r` is the pipeline result (or a retrieval-only stub)."""
+    q = {**q, "expect": expected(q)}
     gold = q.get("gold", [])
     rank = first_hit_rank(r.get("retrieved", []), gold) if gold else None
     cited = [c["evidence_id"] for c in r.get("citations", [])]
@@ -38,8 +68,13 @@ def score_row(q: dict, r: dict, allowed_visibility: set[str], visibility_of: dic
     leaked = [e for e in r.get("retrieved", []) + cited
               if visibility_of.get(_doc_page(e)[0], "internal") not in allowed_visibility]
     phrases = [p.lower() for p in q.get("must_include", [])]
+    text = (r.get("answer", "") + " " + r.get("version_note", "") + " " + " ".join(r.get("conflicts", []))).lower()
     return {
         "id": q["id"], "type": q.get("type", ""), "expect": q["expect"], "status": r.get("status"),
+        "behaviour": q.get("behaviour", q["expect"]), "behaviour_ok": behaviour_ok(q, r),
+        "must_not_include_hits": [p for p in q.get("must_not_include", []) if p.lower() in text],
+        "false_refusal": q["expect"] == "answer" and r.get("status") != "answered",
+        "hallucination": q["expect"] == "decline" and r.get("status") == "answered",
         "hit@k": rank is not None if gold else None,
         "rr": (1 / rank if rank else 0.0) if gold else None,
         "abstain_ok": (not answered) if q["expect"] == "decline" else answered,
@@ -72,6 +107,12 @@ def summarize(rows: list[dict]) -> dict:
         "p50_seconds": statistics.median(secs) if secs else None,
         "p95_seconds": secs[min(len(secs) - 1, int(0.95 * len(secs)))] if secs else None,
         "avg_llm_calls": _mean(r["llm_calls"] for r in rows),
+        "behaviour_accuracy": _mean(r.get("behaviour_ok") for r in rows),
+        "behaviour_correct": f'{sum(1 for r in rows if r.get("behaviour_ok"))}/{sum(1 for r in rows if r.get("behaviour_ok") is not None)}',
+        "false_refusals": sum(1 for r in rows if r.get("false_refusal")),
+        "hallucinated_answers": sum(1 for r in rows if r.get("hallucination")),
+        "must_not_include_violations": sum(len(r.get("must_not_include_hits", [])) for r in rows),
+        "unsupported_clarify": sum(1 for r in rows if r.get("behaviour") == "clarify"),
     }
 
 
@@ -79,4 +120,5 @@ def by_type(rows: list[dict]) -> dict[str, dict]:
     out: dict[str, list] = {}
     for r in rows:
         out.setdefault(r["type"] or "other", []).append(r)
-    return {t: {"n": len(rs), "correct_outcome": _mean(r["abstain_ok"] for r in rs)} for t, rs in out.items()}
+    return {t: {"n": len(rs), "correct": sum(1 for r in rs if r.get("behaviour_ok")),
+                "behaviour_accuracy": _mean(r.get("behaviour_ok") for r in rs)} for t, rs in out.items()}

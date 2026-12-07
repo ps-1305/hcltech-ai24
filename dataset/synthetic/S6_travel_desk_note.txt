@@ -1,0 +1,8 @@
+Travel Desk Note
+SYNTHETIC TEST DOCUMENT - created for evaluation, not a real company policy.
+
+# Flight bookings
+Domestic flights must be booked through the Travel Desk at least 7 days before travel.
+
+# Hotel stays
+The Travel Desk books all hotel stays; employees must not book hotels directly.

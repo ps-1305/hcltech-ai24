@@ -1,0 +1,8 @@
+Customer Call Recording Note
+SYNTHETIC TEST DOCUMENT - created for evaluation, not a real company policy.
+
+# Purpose
+Customer calls are recorded for quality and training purposes.
+
+# Recordings
+Recordings are retained for 90 days.

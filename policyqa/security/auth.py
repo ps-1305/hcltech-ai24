@@ -18,8 +18,9 @@ from policyqa.config import DB_PATH
 ROLE_ACCESS: dict[str, set[str]] = {
     "employee": {"public", "internal"},
     "hr": {"public", "internal", "hr"},
-    "auditor": {"public", "internal", "hr", "audit"},
-    "admin": {"public", "internal", "hr", "audit"},
+    "finance": {"public", "internal", "finance"},
+    "auditor": {"public", "internal", "hr", "finance", "audit"},
+    "admin": {"public", "internal", "hr", "finance", "audit"},
 }
 CAN_READ_AUDIT = {"auditor", "admin"}
 CAN_UPLOAD = {"admin"}
