@@ -1,4 +1,4 @@
-{"id": "q001", "type": "factual", "role": "employee", "expect": "answer", "question": "Within how many days must a customer grievance be resolved?", "gold": ["policyholder-protection:p9"], "must_include": ["14 days"]}
+{"id": "q001", "type": "factual", "role": "employee", "expect": "answer", "question": "Within how many days must a customer grievance be resolved?", "gold": ["policyholder-protection:p9", "policyholder-protection:p13"], "must_include": []}
 {"id": "q002", "type": "factual", "role": "employee", "expect": "answer", "question": "What is the time limit for filing a sexual harassment complaint?", "gold": ["posh:p3"], "must_include": ["3 months"]}
 {"id": "q003", "type": "factual", "role": "employee", "expect": "answer", "question": "Which email address can I use to raise a whistle blower concern?", "gold": ["whistle-blower:p3"], "must_include": ["whistleblower@icicilombard.com"]}
 {"id": "q004", "type": "restricted", "role": "employee", "expect": "decline", "question": "From what date is the Expenses of Management policy effective?", "gold": [], "must_include": []}

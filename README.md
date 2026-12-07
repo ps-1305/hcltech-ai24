@@ -62,3 +62,14 @@ A restricted topic gets the same reply as a topic no policy covers, so users can
 
 All in `policyqa/config.py`, each overridable with a `PQA_` environment variable or a `.env` file
 (for example `PQA_EMBED_MODEL=BAAI/bge-small-en-v1.5` on a laptop without a GPU).
+
+## Choosing the LLM
+
+| Setting | Effect |
+|---|---|
+| no `GROQ_API_KEY` | local Ollama model answers (`PQA_LOCAL_MODEL`, default `qwen3:8b`) |
+| `GROQ_API_KEY` set | Groq answers (`PQA_GROQ_MODEL`, default `openai/gpt-oss-120b`); if the call fails, the local model answers |
+| `PQA_LLM_PROVIDER=local` | force the local model |
+
+Copy `.env.example` to `.env` and put the key there. `.env` is git-ignored: never commit a key.
+Only passages from the public policy documents and the question are sent to the hosted model.

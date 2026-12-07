@@ -35,7 +35,16 @@ CHUNK_OVERLAP = int(os.getenv("PQA_CHUNK_OVERLAP", 60))
 MIN_EVIDENCE_SCORE = float(os.getenv("PQA_MIN_EVIDENCE_SCORE", -2.0))
 MAX_RETRIES = int(os.getenv("PQA_MAX_RETRIES", 2))
 
-# Local LLM (Ollama)
+# Which LLM answers: "auto" = the hosted model if GROQ_API_KEY is set (local Ollama as fallback), else local only.
+LLM_PROVIDER = os.getenv("PQA_LLM_PROVIDER", "auto")        # auto | groq | local
+ANSWER_MAX_TOKENS = int(os.getenv("PQA_ANSWER_MAX_TOKENS", 1200))   # an answer needs < 400; the cap stops rambling
+
+# Hosted LLM (Groq, OpenAI-compatible API). The key lives in .env, never in git.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("PQA_GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+
+# Local LLM (Ollama). 8192 tokens fit our prompts (~4K) and let the 8B model sit fully on an 8 GB GPU.
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 LOCAL_MODEL = os.getenv("PQA_LOCAL_MODEL", "qwen3:8b")
-LOCAL_CONTEXT = int(os.getenv("PQA_LOCAL_CONTEXT", 16384))
+LOCAL_CONTEXT = int(os.getenv("PQA_LOCAL_CONTEXT", 8192))

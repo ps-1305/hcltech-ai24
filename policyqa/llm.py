@@ -100,7 +100,7 @@ class LocalLLM:
         if not think:
             options |= NOTHINK_OPTIONS
         return {"model": self.model, "messages": to_ollama_messages(system, messages), "stream": False,
-                "think": think, "options": options}
+                "think": think, "options": options, "keep_alive": "30m"}
 
     def _record(self, data: dict, tag: str, t0: float, stop: str, attempts: list[dict]) -> dict:
         return {"tag": tag, "model": self.model, "stop_reason": stop,

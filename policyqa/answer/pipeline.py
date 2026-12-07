@@ -19,7 +19,8 @@ from policyqa.answer.guardrails import verify
 from policyqa.answer.prompts import PROMPT_VERSION, SYSTEM, user_message
 from policyqa.answer.schema import Draft
 from policyqa.answer.versions import in_force, reference_date
-from policyqa.config import INDEX_DIR, MAX_RETRIES, MIN_EVIDENCE_SCORE, TOP_K
+from policyqa.config import (ANSWER_MAX_TOKENS, GROQ_API_KEY, INDEX_DIR, LLM_PROVIDER, MAX_RETRIES,
+                             MIN_EVIDENCE_SCORE, TOP_K)
 from policyqa.security.auth import ROLE_ACCESS
 
 NO_ANSWER = ("The policies available to you do not cover this. "
@@ -56,7 +57,8 @@ class Assistant:
         for attempt in range(MAX_RETRIES + 1):
             msg = user_message(question, [h.chunk for h in hits], feedback)
             draft, _, _ = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
-                                               output_format=Draft, effort="low", tag=f"answer-{attempt}")
+                                               output_format=Draft, effort="low",
+                                               max_tokens=ANSWER_MAX_TOKENS, tag=f"answer-{attempt}")
             result["llm_calls"] += 1
             if draft is None:
                 feedback = ["Your reply did not match the required JSON format."]
@@ -96,5 +98,10 @@ def load_parts():
 
 
 def make_llm():
+    """The hosted model with the local one as fallback, or the local one alone (see config.LLM_PROVIDER).
+    A new object per call: each Streamlit request runs in its own event loop."""
     from policyqa.llm import LocalLLM
-    return LocalLLM()
+    if LLM_PROVIDER == "local" or (LLM_PROVIDER == "auto" and not GROQ_API_KEY):
+        return LocalLLM()
+    from policyqa.llm_hosted import FallbackLLM, HostedLLM
+    return FallbackLLM(HostedLLM(), LocalLLM())
