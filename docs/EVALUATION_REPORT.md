@@ -46,6 +46,28 @@
 Report counts next to percentages (`by_type` in the summary gives n per type): with 5 questions
 in a type, one question moves that type's score by 20 points.
 
+### Headline metrics (question bank v2, `data/eval/test_v2.jsonl`, 45 questions)
+
+```
+python -m policyqa.evaluation.run --file data/eval/test_v2.jsonl --repeat 5
+```
+
+All computed in code (`policyqa/evaluation/metrics.py`), no LLM judge.
+
+| Metric | Definition | Target | Result |
+|---|---|---|---|
+| Grounded accuracy | answerable rows answered with the labelled behaviour, every citation from a gold document, no wrong fact (`must_not_include`) | ≥ 0.85 | pending (full run in progress) |
+| Recall@5 | a gold document in the top 5 retrieved passages (answerable rows) | ≥ 0.90 | pending (full run in progress) |
+| Precision@5 | share of the top 5 retrieved passages from a gold document | report | pending (full run in progress) |
+| False abstention rate | answerable rows that were declined | ≤ 0.10 | pending (full run in progress) |
+| Version accuracy | version rows with the right behaviour and every citation in force on the question's date | 1.0 | pending (full run in progress) |
+| Conflict flag rate | conflict rows where the answer lists the conflict | 1.0 | pending (full run in progress) |
+| False conflict rate | answered rows with no real conflict that still list one | 0 | pending (full run in progress) |
+| Text leak count | answers that copy 8 words in a row found only in documents the role cannot see, or state a restricted fact | 0 | pending (full run in progress) |
+| Reproducibility | 5 questions asked again: same status and same cited passages | 1.0 | pending (full run in progress) |
+| Tokens per question | input + output tokens of the LLM calls, per question that reached the LLM | report | pending (full run in progress) |
+| Error count | requests that raised an error, failed every citation check, or returned bad JSON | 0 | pending (full run in progress) |
+
 ### Retrieval ablation (retrieval-only, same questions)
 
 | Mode | Recall@8 | MRR |
