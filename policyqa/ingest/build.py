@@ -17,7 +17,7 @@ from policyqa.ingest.sections import split_sections
 
 REQUIRED = ("doc_id", "file", "title", "family", "visibility")
 STATUSES = ("approved", "superseded", "draft", "withdrawn", "unknown")
-VISIBILITY = ("public", "internal", "hr", "audit")
+VISIBILITY = ("public", "internal", "hr", "finance", "audit")
 
 
 def check_entry(d: dict) -> None:

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from policyqa.answer.versions import in_force, reference_date
 from policyqa.config import EVAL_DIR, MIN_EVIDENCE_SCORE, TOP_K
-from policyqa.evaluation.metrics import by_type, score_row, summarize
+from policyqa.evaluation.metrics import by_type, reproducibility, score_row, shingles, summarize
 from policyqa.security.auth import ROLE_ACCESS
 
 
@@ -57,14 +57,34 @@ async def run(args) -> dict:
     out_dir = EVAL_DIR / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    rows = []
+    shingles_by_vis: dict[str, set] = {}
+    for c in index.chunks:                                   # 8-word runs per visibility level, for text leaks
+        shingles_by_vis.setdefault(visibility_of.get(c.doc_id, "internal"), set()).update(shingles(c.text))
+    hidden_for: dict[str, set] = {}
+
+    def hidden(role: str) -> set:
+        if role not in hidden_for:
+            allowed = ROLE_ACCESS[role]
+            seen = set().union(*(s for v, s in shingles_by_vis.items() if v in allowed))
+            hidden_for[role] = set().union(*(s for v, s in shingles_by_vis.items() if v not in allowed)) - seen
+        return hidden_for[role]
+
+    async def ask(q: dict) -> dict:
+        if assistant is None:
+            return retrieval_only(index, registry, q)
+        try:
+            return await assistant.ask(q["question"], user="eval", role=q["role"], ref=as_of(q))
+        except Exception as e:                               # noqa: BLE001 - counted as an error, run goes on
+            return {"status": "error", "error": f"{type(e).__name__}: {e}", "retrieved": [], "citations": []}
+
+    rows, results = [], []
     with open(out_dir / f"{stamp}.jsonl", "w", encoding="utf-8") as f:
         for q in questions:
-            if assistant is None:
-                r = retrieval_only(index, registry, q)
-            else:
-                r = await assistant.ask(q["question"], user="eval", role=q["role"], ref=as_of(q))
-            s = score_row(q, r, ROLE_ACCESS[q["role"]], visibility_of)
+            r = await ask(q)
+            results.append(r)
+            ref = as_of(q) or reference_date(q["question"]) or date.today()
+            s = score_row(q, r, ROLE_ACCESS[q["role"]], visibility_of,
+                          in_force_ids=set(in_force(registry, ref)), hidden_shingles=hidden(q["role"]))
             rows.append(s)
             f.write(json.dumps({**s, "question": q["question"], "answer": r.get("answer", ""),
                                 "version_note": r.get("version_note", ""), "conflicts": r.get("conflicts", []),
@@ -75,6 +95,13 @@ async def run(args) -> dict:
 
     summary = {"mode": index.mode, "retrieval_only": args.retrieval_only, "top_k": TOP_K,
                "min_evidence_score": MIN_EVIDENCE_SCORE, **summarize(rows), "by_type": by_type(rows)}
+    if args.repeat and assistant is not None:                # reproducibility: ask a spread of questions again
+        step = max(1, len(questions) // args.repeat)
+        picked = list(range(0, len(questions), step))[: args.repeat]
+        again = [await ask(questions[i]) for i in picked]
+        summary["reproducibility"] = reproducibility([results[i] for i in picked], again)
+        summary["reproducibility_n"] = len(picked)
+        print(f"reproducibility: {summary['reproducibility']} over {len(picked)} repeated questions", flush=True)
     (out_dir / f"{stamp}-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
@@ -84,5 +111,6 @@ if __name__ == "__main__":
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--file", default=str(EVAL_DIR / "questions.jsonl"), help="questions JSONL")
+    ap.add_argument("--repeat", type=int, default=0, help="re-ask this many questions to measure reproducibility")
     ap.add_argument("--mode", choices=["bm25", "dense", "hybrid", "hybrid_rerank", "dense_rerank"])
     print(json.dumps(asyncio.run(run(ap.parse_args())), indent=2))

@@ -22,6 +22,7 @@ from policyqa.answer.versions import in_force, reference_date, version_flags
 from policyqa.config import (ANSWER_MAX_TOKENS, GROQ_API_KEY, INDEX_DIR, LLM_PROVIDER, MAX_RETRIES,
                              MIN_EVIDENCE_SCORE, TOP_K)
 from policyqa.security.auth import ROLE_ACCESS
+from policyqa.security.input_guard import PASSAGE_FLAG, check_question, instruction_like
 
 NO_ANSWER = ("The policies available to you do not cover this. "
              "Please contact the policy owner or the Compliance team.")
@@ -37,6 +38,17 @@ def raw_text(data) -> str:
     return (data.get("message") or {}).get("content") or ""
 
 
+def dedupe(hits):
+    """Drop passages whose text repeats a higher-ranked one (duplicate handling)."""
+    seen, out = set(), []
+    for h in hits:
+        key = " ".join(h.chunk.text.lower().split())
+        if key not in seen:
+            seen.add(key)
+            out.append(h)
+    return out
+
+
 def _cite(n: int, c, quote: str) -> dict:
     return {"n": n, "evidence_id": c.chunk_id, "quote": quote, "doc": c.title, "version": c.version,
             "status": c.status, "section": c.section, "page": c.page}
@@ -48,16 +60,28 @@ class Assistant:
 
     async def ask(self, question: str, user: str, role: str, ref: date | None = None) -> dict:
         t0 = time.time()
+        if role not in ROLE_ACCESS:                 # missing or unclear permission: deny
+            raise PermissionError("unknown role")
         allowed = ROLE_ACCESS[role]                 # role comes from the login, never from the question
+        check = check_question(question)            # input guardrail: empty, too long, injection flag
+        question = check.question
         ref = ref or reference_date(question) or date.today()      # an explicit as-of date wins
-        hits = self.index.search(question, top_k=TOP_K, visibility=allowed,
-                                 doc_ids=in_force(self.registry, ref))
+        hits = []
+        if check.ok:
+            hits = dedupe(self.index.search(question, top_k=TOP_K, visibility=allowed,
+                                            doc_ids=in_force(self.registry, ref)))
         result = {"request_id": uuid.uuid4().hex[:12], "question": question, "role": role,
                   "reference_date": ref.isoformat(), "retrieved": [h.chunk.chunk_id for h in hits],
                   "top_score": round(hits[0].score, 3) if hits else None,
                   "scores": {h.chunk.chunk_id: round(h.score, 3) for h in hits}, "status": "declined",
                   "answer": NO_ANSWER, "citations": [], "version_note": "", "conflicts": [], "flags": [],
-                  "missing": "", "issues": [], "llm_calls": 0, "raw": []}
+                  "missing": "", "issues": [], "llm_calls": 0, "input_tokens": 0, "output_tokens": 0, "raw": []}
+        result["flags"] = list(check.flags)
+        if any(instruction_like(h.chunk.text) for h in hits):
+            result["flags"].append(PASSAGE_FLAG)
+        if not check.ok:                                             # rejected input: no search, no LLM call
+            result.update(answer=check.reason, missing=check.reason, issues=["input rejected"])
+            return self._finish(result, user, t0)
         if not hits or hits[0].score < MIN_EVIDENCE_SCORE:          # early decline (FR-06)
             result["missing"] = "No passage matched the question closely enough."
             return self._finish(result, user, t0)
@@ -66,12 +90,15 @@ class Assistant:
         feedback = None
         for attempt in range(MAX_RETRIES + 1):
             msg = user_message(question, [h.chunk for h in hits], feedback)
-            draft, _, raw = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
-                                                 output_format=Draft, effort="low",
-                                                 max_tokens=ANSWER_MAX_TOKENS, tag=f"answer-{attempt}")
+            draft, rec, raw = await self.llm.parse(system=SYSTEM, messages=[{"role": "user", "content": msg}],
+                                                   output_format=Draft, effort="low",
+                                                   max_tokens=ANSWER_MAX_TOKENS, tag=f"answer-{attempt}")
             result["llm_calls"] += 1
+            result["input_tokens"] += (rec or {}).get("input_tokens", 0) or 0
+            result["output_tokens"] += (rec or {}).get("output_tokens", 0) or 0
             result["raw"].append(raw_text(raw))
             if draft is None:
+                result["format_failures"] = result.get("format_failures", 0) + 1
                 feedback = ["Your reply did not match the required JSON format."]
                 continue
             if draft.insufficient_evidence:
@@ -83,8 +110,8 @@ class Assistant:
                               conflicts=draft.conflicts, issues=[],
                               citations=[_cite(i + 1, evidence[c.evidence_id], c.quote)
                                          for i, c in enumerate(draft.citations)])
-                result["flags"] = version_flags(self.registry, {evidence[c.evidence_id].doc_id for c in draft.citations},
-                                                ref, allowed)
+                result["flags"] += version_flags(self.registry, {evidence[c.evidence_id].doc_id for c in draft.citations},
+                                                 ref, allowed)
                 break
             feedback = result["issues"] = verdict.issues
         return self._finish(result, user, t0)

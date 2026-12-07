@@ -210,7 +210,7 @@ def render_upload() -> None:
         eff = c2.text_input("Effective date (YYYY-MM-DD)")
         c3, c4 = st.columns(2)
         status = c3.selectbox("Status", ["approved", "draft", "unknown", "superseded", "withdrawn"])
-        visibility = c4.selectbox("Who can see it", ["internal", "public", "hr", "audit"],
+        visibility = c4.selectbox("Who can see it", ["internal", "public", "hr", "finance", "audit"],
                                   help="internal: all employees · hr: HR, auditors, admins · audit: auditors, admins")
         c5, c6 = st.columns(2)
         family = c5.text_input("Policy family (same for every version)", help="Leave empty to derive it from the title")
