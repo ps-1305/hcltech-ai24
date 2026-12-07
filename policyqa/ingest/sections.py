@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 NUMBERED = re.compile(r"^(?P<num>\d{1,2}(?:\.\d{1,2}){0,3})[.)]?\s+(?P<title>[A-Z][^|]{2,90})$")
 HEADING_RES = [
-    re.compile(r"^#\s+(?P<title>.{2,100})$"),
+    re.compile(r"^#{1,6}\s+(?P<title>.{2,100})$"),
     NUMBERED,
     re.compile(r"^(?:section|clause|part|chapter|annexure|appendix)\s+(?P<num>[\dIVXA-Z]{1,6})\s*[-:.]?\s*(?P<title>[^|]{0,90})$", re.I),
     re.compile(r"^(?P<title>[A-Z][A-Z &/,'()-]{3,80})$"),

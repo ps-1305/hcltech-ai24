@@ -46,10 +46,10 @@ class Assistant:
     def __init__(self, index, llm, registry: list[dict], audit=None):
         self.index, self.llm, self.registry, self.audit = index, llm, registry, audit
 
-    async def ask(self, question: str, user: str, role: str) -> dict:
+    async def ask(self, question: str, user: str, role: str, ref: date | None = None) -> dict:
         t0 = time.time()
         allowed = ROLE_ACCESS[role]                 # role comes from the login, never from the question
-        ref = reference_date(question) or date.today()
+        ref = ref or reference_date(question) or date.today()      # an explicit as-of date wins
         hits = self.index.search(question, top_k=TOP_K, visibility=allowed,
                                  doc_ids=in_force(self.registry, ref))
         result = {"request_id": uuid.uuid4().hex[:12], "question": question, "role": role,
